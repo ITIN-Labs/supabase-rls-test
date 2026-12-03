@@ -8,26 +8,30 @@ npm install --save-dev @itin-labs/supabase-rls-test
 
 ```ts
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createTestDb } from '@itin-labs/supabase-rls-test';
+import { after, before, test } from 'node:test';
+import { createTestDb, type TestDb } from '@itin-labs/supabase-rls-test';
+
+let db: TestDb;
+before(async () => {
+  db = await createTestDb({ migrations: 'supabase/migrations' });
+});
+after(() => db.close());
 
 test('people only see their own notes', async () => {
-  const db = await createTestDb({ migrations: 'supabase/migrations' });
   const alice = await db.createUser({ email: 'alice@example.com' });
   const bob = await db.createUser({ email: 'bob@example.com' });
 
-  const note = await db.as(alice).query(`insert into notes (body) values ('hi') returning id`);
-  const id = note.rows[0].id;
+  const insert = `insert into notes (body) values ('hi') returning id`;
+  const [note] = (await db.as(alice).query<{ id: number }>(insert)).rows;
+  assert.ok(note);
 
   assert.equal((await db.as(bob).query('select * from notes')).rows.length, 0);
-  assert.equal(await db.as(bob).denied(`update notes set body = 'mine now' where id = $1`, [id]), 'no-rows');
+  assert.equal(await db.as(bob).denied(`update notes set body = 'mine now' where id = $1`, [note.id]), 'no-rows');
   assert.ok(await db.anon.denied('select * from notes'));
-
-  await db.close();
 });
 ```
 
-It's for anyone with a Supabase project whose data is protected by RLS policies and who wants those policies checked on every pull request, the same way the rest of the code is. It works with any test runner that can load ES modules, since it only returns values and throws errors.
+It's for anyone with a Supabase project whose data is protected by RLS policies and who wants those policies checked on every pull request, the same way the rest of the code is. It works with any test runner that can load ES modules, since it only returns values and throws errors. The package itself is small; its one dependency, PGlite, is about 27 MB installed.
 
 ## API
 
@@ -39,7 +43,7 @@ Starts an in-memory database, adds the Supabase stubs (listed under [What's stub
 | ------------ | -------- | -------- | --------------------------------------------------------------------------------- |
 | `migrations` | `string` | required | Directory of migrations. A relative path starts at the current working directory. |
 
-Unknown options throw. Each call gives a fresh, separate database. Starting one takes one to two seconds, mostly PGlite loading, so most suites create one per file in a `before` hook rather than one per test.
+Unknown options throw. Each call gives a fresh, separate database. Starting one takes between one and three seconds, mostly PGlite loading, so most suites create one per file in a `before` hook rather than one per test. Close it in an `after` hook, as the example does: a database left open, for instance because an assertion failed before `close()` was reached, keeps the process alive for about ten more seconds.
 
 ### `TestDb`
 
@@ -172,6 +176,8 @@ This package trades fidelity for having nothing to install or start, with tests 
 - It tests SQL, not the HTTP API. PostgREST applies the same roles and policies, so a policy that holds here holds there, but column choices and request headers your app sends aren't covered.
 - Only the stubs listed above exist. `auth.identities`, `auth.sessions` and the `vault` schema aren't there. A custom access token hook doesn't run; pass what it would add as `claims`.
 - `query` takes one statement at a time.
+- A session's token is built from the `auth.users` row, not issued by Supabase's auth server, and differs from a real one. `email` and `phone` are null for a user without them, where the auth server issues empty strings. `app_metadata` holds only what you passed as `appMetadata`, without the `provider` and `providers` the auth server adds at sign-up. There is no `iss`, `iat`, `exp`, `session_id` or `amr`. A policy that reads one of those sees null unless you pass it in `claims`.
+- Inside a session `current_user` is the right role but `session_user` is `postgres`, a superuser, where Supabase's is `authenticator`. A session's statement can also `reset role` and become the owner. Only SQL that reads `session_user` or switches role itself will notice.
 - `denied` counts a constraint violation, a raised exception or a permission error in its second run, as the owner, as reaching rows. A trigger or function that raises one of those without having reached a row, for instance only for the owner role or in a statement-level trigger, can make a check that matches nothing resolve to `'no-rows'`. The statement also has to run for the owner: one that fails there in another way rejects with `FAILS_FOR_OWNER`, even if the policies did stop the user.
 
 ## Privacy
@@ -180,7 +186,7 @@ Everything stays in memory in the test process. Nothing is sent over the network
 
 ## Status and versioning
 
-The tests cover every exported function, including bad input and the ways a statement can be denied, with a property-based test checking `denied` against a model of the policies. They run on Node 22, 24 and 26.
+The tests cover every exported function, including bad input and the ways a statement can be denied. One of them is property-based: for random sets of notes owned by two users, it checks that `denied` on a single-row update and delete agrees with who owns the row, and leaves the data unchanged. They run on Node 22, 24 and 26.
 
 Versions are 0.x until the API has settled. A minor release (0.1 to 0.2) can change the API and says how in the changelog; a patch release won't. 1.0 will come when:
 

@@ -12,7 +12,7 @@ The connection is reset before each migration and after the last, because a migr
 
 ## Choices
 
-PGlite over a real Postgres server: it needs nothing installed and starts in a second or two. The cost is that it runs a newer Postgres than Supabase does, and only extensions PGlite ships (`pgcrypto` and `uuid-ossp` are loaded) can be created.
+PGlite over a real Postgres server: it needs nothing installed and starts in one to three seconds. The cost is that it runs a newer Postgres than Supabase does, and only extensions PGlite ships (`pgcrypto` and `uuid-ossp` are loaded) can be created.
 
 SQL over the PostgREST HTTP API: policies are enforced by Postgres, so testing at the SQL level checks them directly, without a server. The cost is that requests your app makes through the client library aren't exercised.
 
