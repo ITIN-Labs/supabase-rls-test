@@ -8,7 +8,7 @@ A signed-in session's claims come from the user's `auth.users` row, read just be
 
 The connection is reset before each migration and after the last, because a migration can leave settings behind. The Supabase CLI resets before each file too, and no Supabase request would inherit them.
 
-`denied` runs the statement like any session query, always rolls back, and reports a permission error as `'permission'` and an empty result as `'no-rows'`, which are the two ways Postgres reports a policy stopping a statement. An empty result is checked by rolling back to a savepoint and running the statement again as the owner; the request claims are transaction settings set before the savepoint, so they survive and `auth.uid()` means the same user in both runs. An error in the owner run, from a trigger or constraint on a row it reached, counts as rows reached.
+`denied` runs the statement like any session query, always rolls back, and reports a permission error as `'permission'` and an empty result as `'no-rows'`, which are the two ways Postgres reports a policy stopping a statement. An empty result is checked by rolling back to a savepoint and running the statement again as the owner; the request claims are transaction settings set before the savepoint, so they survive and `auth.uid()` means the same user in both runs. A constraint violation, raised exception or permission error in the owner run counts as rows reached, since that's a trigger or constraint refusing a row; any other owner-run error rejects, because it says nothing about the policies.
 
 ## Choices
 

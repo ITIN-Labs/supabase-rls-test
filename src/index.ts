@@ -5,7 +5,7 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 import { STUBS } from './stubs.ts';
 
-export type RlsTestErrorCode = 'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS';
+export type RlsTestErrorCode = 'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER';
 
 export class RlsTestError extends Error {
   readonly code: RlsTestErrorCode;
@@ -41,9 +41,10 @@ export interface Session {
    * Whether the access rules stop the statement, and how. `'permission'`: Postgres refuses it with
    * a permission error (42501), raised by anything the statement touches, not only the table under
    * test. `'no-rows'`: it reads or changes no rows that it would have reached past the rules.
-   * `false`: it goes through. Rejects with `NO_MATCHING_ROWS` when there were no such rows, and
-   * with any other error unchanged. The statement is always rolled back, so checking a write
-   * leaves the database as it was.
+   * `false`: it goes through. Rejects with `NO_MATCHING_ROWS` when there were no such rows, with
+   * `FAILS_FOR_OWNER` when the statement fails past the rules for another reason, and with any
+   * other error unchanged. The statement is always rolled back, so checking a write leaves the
+   * database as it was.
    */
   denied(sql: string, params?: unknown[]): Promise<false | 'permission' | 'no-rows'>;
 }
@@ -141,10 +142,18 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
             await tx.exec('rollback to savepoint statement; set local role none');
             try {
               if (!isEmpty(result(await tx.query(sql, params)))) return 'no-rows';
-            } catch {
-              // Past the rules it reached a row and something else refused it, such as a trigger
-              // or a constraint. The statement was the same, so the rules are what stopped the user.
-              return 'no-rows';
+            } catch (error) {
+              // Only a refusal of a row counts as reaching one: a constraint (class 23), or a
+              // trigger raising an exception or its own permission error. Anything else, such as a
+              // cast failing on a row the rules had hidden, says nothing about the rules.
+              const code = sqlState(error);
+              if (code.startsWith('23') || code === 'P0001' || code === INSUFFICIENT_PRIVILEGE) return 'no-rows';
+              const reason = error instanceof Error ? error.message : String(error);
+              throw new RlsTestError(
+                'FAILS_FOR_OWNER',
+                `denied(): the statement did nothing in this session, and past the access rules it fails with "${reason}", so the check can't tell whether the rules stopped it. Change the statement so it runs for the database owner.`,
+                { cause: error },
+              );
             }
             throw new RlsTestError(
               'NO_MATCHING_ROWS',

@@ -358,6 +358,16 @@ describe('a test database', () => {
       }
     });
 
+    it('rejects when the statement fails for the owner in any other way, so an unrelated error cannot pass', async () => {
+      // No row has body 5. The rules hide Alice's note from Bob, so only the owner run meets the
+      // body that isn't a number.
+      await assert.rejects(db.as(bob).denied('delete from notes where body::int = 5'), (error: unknown) => {
+        rejectsWith('FAILS_FOR_OWNER')(error);
+        assert.equal(((error as RlsTestError).cause as { code?: string }).code, '22P02');
+        return true;
+      });
+    });
+
     it('rejects any other error, so a broken test cannot pass', async () => {
       await assert.rejects(db.as(bob).denied('delete from notez'), { code: '42P01' });
       await assert.rejects(db.as(bob).denied('selec 1'), { code: '42601' });

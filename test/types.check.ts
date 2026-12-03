@@ -22,7 +22,9 @@ expectTypeOf(session.query<{ id: number }>('select 1 id')).resolves.toEqualTypeO
 expectTypeOf(session.query('select 1')).resolves.toEqualTypeOf<QueryResult<Record<string, unknown>>>();
 
 expectTypeOf<RlsTestError['code']>().toEqualTypeOf<RlsTestErrorCode>();
-expectTypeOf<RlsTestErrorCode>().toEqualTypeOf<'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS'>();
+expectTypeOf<RlsTestErrorCode>().toEqualTypeOf<
+  'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER'
+>();
 
 // @ts-expect-error unknown options are a type error as well as a runtime one
 void createTestDb({ migrations: 'x', seed: 'y' });

@@ -73,7 +73,7 @@ await db.as(alice).denied(`insert into inbox (body) values ('hi') returning id`)
 
 Keep a checked statement down to the table under test, and leave `returning` off unless reading the row back is what you're checking. A write that should be stopped by a `using` clause gives `'no-rows'`, so asserting that reason catches a statement that was refused somewhere else.
 
-To tell `'no-rows'` apart from a check that points at nothing, `denied` runs an empty statement a second time, past the policies. If the statement matches nothing even past the policies, because the table is empty or the id is wrong, `denied` rejects with `NO_MATCHING_ROWS` instead. That second run happens as the database owner but keeps the user's token, so `auth.uid()` in the statement still means that user. If the second run raises an error, such as a trigger or a constraint refusing a row it reached, that counts as rows being there and `denied` resolves to `'no-rows'`. Any error in the first run other than a permission error rejects unchanged, so a typo in a test's SQL fails the test too. `denied` always rolls the statement back, so checking a write leaves the data as it was.
+To tell `'no-rows'` apart from a check that points at nothing, `denied` runs an empty statement a second time, past the policies. If the statement matches nothing even past the policies, because the table is empty or the id is wrong, `denied` rejects with `NO_MATCHING_ROWS` instead. That second run happens as the database owner but keeps the user's token, so `auth.uid()` in the statement still means that user. If the second run reaches a row and a constraint or a trigger refuses it (SQLSTATE class `23`, `P0001` or `42501`), that counts as rows being there and `denied` resolves to `'no-rows'`. If it fails any other way, such as a cast that breaks on a row the policies had hidden from the user, `denied` rejects with `FAILS_FOR_OWNER`, since that error says nothing about the policies. Any error in the first run other than a permission error rejects unchanged, so a typo in a test's SQL fails the test too. `denied` always rolls the statement back, so checking a write leaves the data as it was.
 
 It's still worth checking the opposite case, that someone who should be allowed is, so a policy that stops everyone shows up as a failure.
 
@@ -87,11 +87,12 @@ raise exception 'only owners can archive' using errcode = '42501';
 
 Problems with the arguments, the migrations or a `denied` check throw an `RlsTestError` with a `code`:
 
-| `code`             | When                                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_OPTIONS`  | An option is missing, unknown or the wrong type, the directory can't be read or has no `.sql` files, or a user id isn't a UUID. |
-| `MIGRATION_FAILED` | A migration raised an error. The message names the file, and `cause` is the Postgres error.                                     |
-| `NO_MATCHING_ROWS` | `denied` was given a statement that matches no rows even past the policies, so there was nothing for them to stop.              |
+| `code`             | When                                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_OPTIONS`  | An option is missing, unknown or the wrong type, the directory can't be read or has no `.sql` files, or a user id isn't a UUID.                                                                |
+| `MIGRATION_FAILED` | A migration raised an error. The message names the file, and `cause` is the Postgres error.                                                                                                    |
+| `NO_MATCHING_ROWS` | `denied` was given a statement that matches no rows even past the policies, so there was nothing for them to stop.                                                                             |
+| `FAILS_FOR_OWNER`  | `denied` was given a statement that does nothing for the user and fails for the database owner with an error that isn't a constraint or trigger refusing a row. `cause` is the Postgres error. |
 
 ```ts
 import { createTestDb, RlsTestError } from '@itin-labs/supabase-rls-test';
@@ -151,7 +152,7 @@ This package trades fidelity for having nothing to install or start, with tests 
 - It tests SQL, not the HTTP API. PostgREST applies the same roles and policies, so a policy that holds here holds there, but column choices and request headers your app sends aren't covered.
 - Only the stubs listed above exist. Custom access token hooks, `auth.identities`, `auth.sessions` and the `vault` schema aren't there.
 - `query` takes one statement at a time.
-- `denied` counts an error in its second run, as the owner, as reaching rows. A trigger or function that raises only for the owner role can make a check that matches nothing return `true`.
+- `denied` counts a constraint violation, a raised exception or a permission error in its second run, as the owner, as reaching rows. A trigger or function that raises one of those without having reached a row, for instance only for the owner role or in a statement-level trigger, can make a check that matches nothing resolve to `'no-rows'`. The statement also has to run for the owner: one that fails there in another way rejects with `FAILS_FOR_OWNER`, even if the policies did stop the user.
 
 ## Privacy
 
