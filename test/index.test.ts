@@ -126,7 +126,7 @@ describe('a test database', () => {
         'create trigger cancel_signup before insert on auth.users for each row execute function public.cancel_signup()',
       );
       try {
-        await assert.rejects(db.createUser(), /cancelled the insert/);
+        await assert.rejects(db.createUser(), rejectsWith('USER_NOT_CREATED'));
       } finally {
         await db.query('drop trigger cancel_signup on auth.users');
       }

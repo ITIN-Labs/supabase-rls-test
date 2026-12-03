@@ -28,7 +28,7 @@ expectTypeOf(session.query('select 1')).resolves.toEqualTypeOf<QueryResult<Recor
 
 expectTypeOf<RlsTestError['code']>().toEqualTypeOf<RlsTestErrorCode>();
 expectTypeOf<RlsTestErrorCode>().toEqualTypeOf<
-  'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER'
+  'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER' | 'USER_NOT_CREATED'
 >();
 
 // @ts-expect-error unknown options are a type error as well as a runtime one

@@ -5,7 +5,8 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 import { STUBS } from './stubs.ts';
 
-export type RlsTestErrorCode = 'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER';
+export type RlsTestErrorCode =
+  'INVALID_OPTIONS' | 'MIGRATION_FAILED' | 'NO_MATCHING_ROWS' | 'FAILS_FOR_OWNER' | 'USER_NOT_CREATED';
 
 export class RlsTestError extends Error {
   readonly code: RlsTestErrorCode;
@@ -226,7 +227,12 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
       });
       const [row] = r.rows;
       // Only a before-insert trigger on auth.users that returns null can get here.
-      if (!row) throw new Error('createUser: a trigger on auth.users cancelled the insert.');
+      if (!row) {
+        throw new RlsTestError(
+          'USER_NOT_CREATED',
+          'createUser: a trigger on auth.users cancelled the insert, so no user was created. Look for a before-insert trigger that returns null.',
+        );
+      }
       return row.id;
     },
     close: async () => {

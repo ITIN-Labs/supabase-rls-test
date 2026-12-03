@@ -103,6 +103,7 @@ Problems with the arguments, the migrations or a `denied` check throw an `RlsTes
 | `MIGRATION_FAILED` | A migration raised an error. The message names the file, and `cause` is the Postgres error.                                                                                                    |
 | `NO_MATCHING_ROWS` | `denied` was given a statement that matches no rows even past the policies, so there was nothing for them to stop.                                                                             |
 | `FAILS_FOR_OWNER`  | `denied` was given a statement that does nothing for the user and fails for the database owner with an error that isn't a constraint or trigger refusing a row. `cause` is the Postgres error. |
+| `USER_NOT_CREATED` | `createUser` inserted no row, because a before-insert trigger on `auth.users` cancelled it.                                                                                                    |
 
 ```ts
 import { createTestDb, RlsTestError } from '@itin-labs/supabase-rls-test';
