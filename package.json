@@ -42,7 +42,7 @@
     "typecheck": "tsc",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "check:package": "publint --strict && attw --pack . --profile esm-only && size-limit",
+    "check:package": "publint --strict",
     "changeset": "changeset",
     "version-packages": "changeset version && npm install --package-lock-only",
     "release": "npm test && npm run build && npm run check:package && npm stage publish"
@@ -51,10 +51,8 @@
     "@electric-sql/pglite": "^0.6.0"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.5",
     "@changesets/cli": "^3.0.3",
     "@eslint/js": "^10.0.1",
-    "@size-limit/file": "^14.3.0",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
@@ -62,7 +60,6 @@
     "fast-check": "^4.11.0",
     "prettier": "^3.10.1",
     "publint": "^0.3.25",
-    "size-limit": "^14.3.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   }

@@ -2,6 +2,7 @@ create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   name text not null
 );
+grant select on public.profiles to authenticated;
 alter table public.profiles enable row level security;
 create policy "profiles are readable when signed in" on public.profiles
   for select to authenticated using (true);

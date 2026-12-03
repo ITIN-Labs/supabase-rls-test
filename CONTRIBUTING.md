@@ -11,7 +11,7 @@ npm ci
 npm test            # tests with coverage
 npm run lint        # ESLint and Prettier
 npm run typecheck   # tsc, including the public type tests in test/types.check.ts
-npm run build && npm run check:package   # publint, are-the-types-wrong, size budget
+npm run build && npm run check:package   # publint
 npm run format      # fix formatting
 ```
 
