@@ -61,7 +61,11 @@ describe('a test database', () => {
 
   before(async () => {
     db = await createTestDb({ migrations: MIGRATIONS });
-    alice = await db.createUser({ email: 'alice@example.test', metadata: { name: 'Alice' } });
+    alice = await db.createUser({
+      email: 'alice@example.test',
+      appMetadata: { plan: 'pro' },
+      metadata: { name: 'Alice' },
+    });
     bob = await db.createUser({ email: 'bob@example.test' });
     const r = await db.as(alice).query<{ id: number }>(`insert into notes (body) values ('hi') returning id`);
     aliceNote = r.rows[0]!.id;
@@ -95,7 +99,18 @@ describe('a test database', () => {
       assert.deepEqual(new Set(r.rows.map((p) => p.name)), new Set(['someone', 'Zoë 山田 🧭']));
     });
 
+    it('takes an id and app metadata, which reach the token', async () => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      assert.equal(await db.createUser({ id, appMetadata: { plan: 'pro' } }), id);
+      const r = await db.as(id).query(`select auth.uid() uid, auth.jwt() -> 'app_metadata' ->> 'plan' plan`);
+      assert.deepEqual(r.rows, [{ uid: id, plan: 'pro' }]);
+      await assert.rejects(db.createUser({ id }), { code: '23505' });
+    });
+
     it('rejects bad options', async () => {
+      await assert.rejects(db.createUser({ id: 'carol' }), rejectsWith('INVALID_OPTIONS'));
+      await assert.rejects(db.createUser({ id: 7 } as never), rejectsWith('INVALID_OPTIONS'));
+      await assert.rejects(db.createUser({ appMetadata: 'admin' } as never), rejectsWith('INVALID_OPTIONS'));
       await assert.rejects(db.createUser({ email: 5 } as never), rejectsWith('INVALID_OPTIONS'));
       await assert.rejects(db.createUser({ metadata: [] } as never), rejectsWith('INVALID_OPTIONS'));
       await assert.rejects(db.createUser({ metadata: new Date() } as never), rejectsWith('INVALID_OPTIONS'));
@@ -152,7 +167,6 @@ describe('a test database', () => {
     });
 
     it("puts the user's auth.users row in the token, as Supabase does", async () => {
-      await db.query(`update auth.users set raw_app_meta_data = '{"plan":"pro"}' where id = $1`, [alice]);
       const r = await db.as(alice).query(
         `select auth.email() email, auth.jwt() -> 'app_metadata' ->> 'plan' plan,
                 auth.jwt() -> 'user_metadata' ->> 'name' name, auth.jwt() ->> 'aal' aal`,

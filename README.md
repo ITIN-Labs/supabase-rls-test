@@ -45,7 +45,7 @@ Unknown options throw. Each call gives a fresh, separate database. Starting one 
 
 `db.query(sql, params?)` runs as the database owner, past every policy. Use it to set up data the way a migration or a `security definer` function would.
 
-`db.as(userId, { claims? })` returns a session for a signed-in user. `userId` must be a UUID, usually one from `createUser`. Inside the session's queries the role is `authenticated`, and `auth.jwt()` holds the claims Supabase's auth server would put in that user's token, read from their `auth.users` row: `sub`, `role`, `aud`, `aal` (`aal1`), `email`, `phone`, `is_anonymous`, `app_metadata` and `user_metadata`. So `auth.uid()`, `auth.email()` and policies on `auth.jwt() -> 'app_metadata'` see what they would in production. To test app metadata, set `raw_app_meta_data` on the user with `db.query`. A user id with no `auth.users` row gets just `sub` and `role`.
+`db.as(userId, { claims? })` returns a session for a signed-in user. `userId` must be a UUID, usually one from `createUser`. Inside the session's queries the role is `authenticated`, and `auth.jwt()` holds the claims Supabase's auth server would put in that user's token, read from their `auth.users` row: `sub`, `role`, `aud`, `aal` (`aal1`), `email`, `phone`, `is_anonymous`, `app_metadata` and `user_metadata`. So `auth.uid()`, `auth.email()` and policies on `auth.jwt() -> 'app_metadata'` see what they would in production. A user id with no `auth.users` row gets just `sub` and `role`.
 
 | Option   | Type     | Default | Meaning                                                                                                                                                     |
 | -------- | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -57,7 +57,16 @@ A key in `claims` replaces the whole claim of that name, so `{ app_metadata: { p
 
 `db.serviceRole` is a session for a server using the service role key: role `service_role`, `auth.uid()` is null. It skips row level security but still needs grants, so on a table a migration never granted to `service_role` it gets a permission error, as it does in Supabase.
 
-`db.createUser({ email?, metadata? })` inserts a row into `auth.users` and returns the new user's id. `metadata` is stored as `raw_user_meta_data`. Both are optional. The insert runs as `supabase_auth_admin`, the role Supabase's auth server uses, so sign-up triggers run with the same privileges they have in production: a trigger that writes to `public` without being `security definer` fails here with a permission error, as it does when a real user signs up.
+`db.createUser(options?)` inserts a row into `auth.users` and returns the new user's id.
+
+| Option        | Type     | Default       | Meaning                                                                                                   |
+| ------------- | -------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| `id`          | `string` | a random UUID | The user's id, for tests that need a fixed one.                                                           |
+| `email`       | `string` | none          | The user's email.                                                                                         |
+| `appMetadata` | `object` | `{}`          | Stored as `raw_app_meta_data` and issued as the `app_metadata` claim, where roles and plans usually live. |
+| `metadata`    | `object` | `{}`          | Stored as `raw_user_meta_data`, which sign-up triggers usually read, and issued as `user_metadata`.       |
+
+Unknown options throw. The insert runs as `supabase_auth_admin`, the role Supabase's auth server uses, so sign-up triggers run with the same privileges they have in production: a trigger that writes to `public` without being `security definer` fails here with a permission error, as it does when a real user signs up.
 
 `db.close()` frees the database. Calling it again does nothing.
 

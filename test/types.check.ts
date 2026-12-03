@@ -4,6 +4,7 @@ import {
   createTestDb,
   RlsTestError,
   type AsOptions,
+  type CreateUserOptions,
   type QueryResult,
   type RlsTestErrorCode,
   type Session,
@@ -19,6 +20,13 @@ expectTypeOf<TestDb['as']>().parameter(1).toEqualTypeOf<AsOptions | undefined>()
 expectTypeOf<AsOptions>().toEqualTypeOf<{ claims?: Record<string, unknown> }>();
 expectTypeOf<TestDb['anon']>().toEqualTypeOf<Session>();
 expectTypeOf<TestDb['serviceRole']>().toEqualTypeOf<Session>();
+expectTypeOf<TestDb['createUser']>().parameter(0).toEqualTypeOf<CreateUserOptions | undefined>();
+expectTypeOf<CreateUserOptions>().toEqualTypeOf<{
+  id?: string;
+  email?: string;
+  appMetadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+}>();
 expectTypeOf<TestDb['createUser']>().returns.resolves.toBeString();
 expectTypeOf<Session['denied']>().returns.resolves.toEqualTypeOf<false | 'permission' | 'no-rows'>();
 

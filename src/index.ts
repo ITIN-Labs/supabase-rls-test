@@ -24,7 +24,11 @@ export interface CreateTestDbOptions {
 }
 
 export interface CreateUserOptions {
+  /** The new user's id, a UUID. Default: a random one. */
+  id?: string;
   email?: string;
+  /** Stored as `raw_app_meta_data`, which users can't change and policies read for roles and plans. */
+  appMetadata?: Record<string, unknown>;
   /** Stored as `raw_user_meta_data`, which sign-up triggers usually read. */
   metadata?: Record<string, unknown>;
 }
@@ -209,20 +213,31 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
     anon: session('anon'),
     serviceRole: session('service_role'),
     async createUser(user = {}) {
-      checkKeys(user, ['email', 'metadata'], 'createUser');
+      checkKeys(user, ['id', 'email', 'appMetadata', 'metadata'], 'createUser');
+      if (user.id !== undefined && (typeof user.id !== 'string' || !UUID.test(user.id))) {
+        throw new RlsTestError('INVALID_OPTIONS', 'createUser: `id` must be a UUID.');
+      }
       if (user.email !== undefined && typeof user.email !== 'string') {
         throw new RlsTestError('INVALID_OPTIONS', 'createUser: `email` must be a string.');
       }
-      if (user.metadata !== undefined && !isPlainObject(user.metadata)) {
-        throw new RlsTestError('INVALID_OPTIONS', 'createUser: `metadata` must be a plain object.');
+      for (const key of ['appMetadata', 'metadata'] as const) {
+        if (user[key] !== undefined && !isPlainObject(user[key])) {
+          throw new RlsTestError('INVALID_OPTIONS', `createUser: \`${key}\` must be a plain object.`);
+        }
       }
       const r = await pg.transaction(async (tx) => {
         // Supabase's auth server signs people up as supabase_auth_admin, which can't write to public
         // tables, so a sign-up trigger that isn't security definer fails here as it does there.
         await tx.exec('set local role supabase_auth_admin; set local search_path = auth');
         return tx.query<{ id: string }>(
-          'insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id',
-          [user.email ?? null, JSON.stringify(user.metadata ?? {})],
+          `insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data)
+           values (coalesce($1, gen_random_uuid()), $2, $3, $4) returning id`,
+          [
+            user.id ?? null,
+            user.email ?? null,
+            JSON.stringify(user.appMetadata ?? {}),
+            JSON.stringify(user.metadata ?? {}),
+          ],
         );
       });
       const [row] = r.rows;
