@@ -41,6 +41,18 @@ describe('createTestDb', () => {
   });
 });
 
+describe('migration order', () => {
+  it('follows the version number in the file name, as the Supabase CLI does, not the name', async () => {
+    const db = await createTestDb({ migrations: 'test/numbered-migrations' });
+    try {
+      const r = await db.query(`select count(label) = 0 ok from app.steps`);
+      assert.deepEqual(r.rows, [{ ok: true }]);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 describe('a test database', () => {
   let db: TestDb;
   let alice: string;
@@ -59,7 +71,7 @@ describe('a test database', () => {
     await db.close(); // a second close is harmless
   });
 
-  it('runs migrations in name order and skips files that are not .sql', async () => {
+  it('runs every migration and skips files that are not .sql', async () => {
     const r = await db.query<{ n: number }>(`select count(*)::int n from storage.buckets where id = 'avatars'`);
     assert.equal(r.rows[0]!.n, 1);
   });

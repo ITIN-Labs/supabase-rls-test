@@ -33,7 +33,7 @@ It's for anyone with a Supabase project whose data is protected by RLS policies 
 
 ### `createTestDb(options): Promise<TestDb>`
 
-Starts an in-memory database, adds the Supabase stubs (listed under [What's stubbed](#whats-stubbed)), then runs every `.sql` file in `options.migrations` in file name order. Supabase names migrations `<timestamp>_<name>.sql`, so that's the order they were written in. Other files in the directory are ignored.
+Starts an in-memory database, adds the Supabase stubs (listed under [What's stubbed](#whats-stubbed)), then runs every `.sql` file in `options.migrations`. Supabase names migrations `<timestamp>_<name>.sql`, and they run in order of that number, as the Supabase CLI applies them, so `9_a.sql` runs before `10_b.sql`. A `.sql` file whose name doesn't start that way runs before the others, in name order; the Supabase CLI would skip it. Other files in the directory are ignored.
 
 | Option       | Type     | Default  | Meaning                                                                           |
 | ------------ | -------- | -------- | --------------------------------------------------------------------------------- |

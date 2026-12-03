@@ -18,7 +18,7 @@ export class RlsTestError extends Error {
 }
 
 export interface CreateTestDbOptions {
-  /** Directory of `.sql` migrations, run in file name order. Relative paths start at the working directory. */
+  /** Directory of `.sql` migrations, run in order of the version that starts each name. Relative paths start at the working directory. */
   migrations: string;
 }
 
@@ -207,8 +207,13 @@ function sqlFiles(dir: string): string[] {
       cause: error,
     });
   }
-  // Supabase names migrations <timestamp>_<name>.sql, so name order is the order they were written.
-  const files = names.filter((name) => name.endsWith('.sql')).sort();
+  // The Supabase CLI applies <version>_<name>.sql files in order of the version as a number, so
+  // 9_a.sql runs before 10_b.sql. Files with no version come first, in name order.
+  const version = (name: string) => BigInt(/^(\d+)_/.exec(name)?.[1] ?? -1);
+  const files = names
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .sort((a, b) => Number(version(a) - version(b)));
   if (files.length === 0) {
     throw new RlsTestError('INVALID_OPTIONS', `createTestDb: no .sql files in ${resolve(dir)}.`);
   }
