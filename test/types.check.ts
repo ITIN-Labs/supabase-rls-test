@@ -3,6 +3,7 @@ import { expectTypeOf } from 'expect-type';
 import {
   createTestDb,
   RlsTestError,
+  type AsOptions,
   type QueryResult,
   type RlsTestErrorCode,
   type Session,
@@ -13,7 +14,11 @@ expectTypeOf(createTestDb).parameter(0).toEqualTypeOf<{ migrations: string }>();
 expectTypeOf(createTestDb).returns.resolves.toEqualTypeOf<TestDb>();
 
 expectTypeOf<TestDb['as']>().returns.toEqualTypeOf<Session>();
+expectTypeOf<TestDb['as']>().parameter(0).toBeString();
+expectTypeOf<TestDb['as']>().parameter(1).toEqualTypeOf<AsOptions | undefined>();
+expectTypeOf<AsOptions>().toEqualTypeOf<{ claims?: Record<string, unknown> }>();
 expectTypeOf<TestDb['anon']>().toEqualTypeOf<Session>();
+expectTypeOf<TestDb['serviceRole']>().toEqualTypeOf<Session>();
 expectTypeOf<TestDb['createUser']>().returns.resolves.toBeString();
 expectTypeOf<Session['denied']>().returns.resolves.toEqualTypeOf<false | 'permission' | 'no-rows'>();
 

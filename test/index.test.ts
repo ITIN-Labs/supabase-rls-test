@@ -160,6 +160,50 @@ describe('a test database', () => {
       assert.deepEqual(r.rows, [{ email: 'alice@example.test', plan: 'pro', name: 'Alice', aal: 'aal1' }]);
     });
 
+    it('merges a claims override over the token, for custom claims and a second factor', async () => {
+      const sql = `select auth.jwt() ->> 'aal' aal, auth.jwt() ->> 'org_id' org, auth.uid() uid, auth.email() email`;
+      const r = await db.as(alice, { claims: { aal: 'aal2', org_id: 7 } }).query(sql);
+      assert.deepEqual(r.rows, [{ aal: 'aal2', org: '7', uid: alice, email: 'alice@example.test' }]);
+      assert.equal((await db.as(alice, {}).query<{ aal: string }>(sql)).rows[0]!.aal, 'aal1');
+
+      await db.query(
+        `create policy "second factor reads drafts" on drafts for select to authenticated using (auth.jwt() ->> 'aal' = 'aal2')`,
+      );
+      await db.query('alter table drafts enable row level security');
+      await db.query('grant select on drafts to authenticated');
+      await db.query(`insert into drafts (body) values ('secret')`);
+      try {
+        assert.equal(await db.as(alice).denied('select * from drafts'), 'no-rows');
+        assert.equal(await db.as(alice, { claims: { aal: 'aal2' } }).denied('select * from drafts'), false);
+      } finally {
+        await db.query('drop policy "second factor reads drafts" on drafts');
+        await db.query('alter table drafts disable row level security');
+        await db.query('revoke select on drafts from authenticated');
+        await db.query('delete from drafts');
+      }
+    });
+
+    it('rejects bad session options', () => {
+      assert.throws(() => db.as(alice, { claim: {} } as never), rejectsWith('INVALID_OPTIONS'));
+      assert.throws(() => db.as(alice, { claims: [] } as never), rejectsWith('INVALID_OPTIONS'));
+      assert.throws(() => db.as(alice, null as never), rejectsWith('INVALID_OPTIONS'));
+      assert.throws(() => db.as(alice, { claims: { role: 'service_role' } }), rejectsWith('INVALID_OPTIONS'));
+    });
+
+    it('runs the service role past row level security, but not past grants', async () => {
+      const who = await db.serviceRole.query(`select auth.role() role, auth.uid() uid, current_user "user"`);
+      assert.deepEqual(who.rows, [{ role: 'service_role', uid: null, user: 'service_role' }]);
+      // No grant on notes for the service role in the fixtures, as on a current Supabase project.
+      assert.equal(await db.serviceRole.denied('select * from notes'), 'permission');
+      await db.query('grant select on notes to service_role');
+      try {
+        assert.equal(await db.serviceRole.denied('select * from notes'), false);
+        assert.equal((await db.serviceRole.query('select * from notes')).rows.length, 1);
+      } finally {
+        await db.query('revoke select on notes from service_role');
+      }
+    });
+
     it('still works for a user id with no auth.users row', async () => {
       const stranger = '00000000-0000-4000-8000-000000000000';
       const r = await db.as(stranger).query(`select auth.uid() uid, auth.email() email`);

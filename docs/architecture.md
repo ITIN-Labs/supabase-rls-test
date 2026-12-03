@@ -4,7 +4,7 @@
 
 Supabase decides who a request belongs to from the JWT, which PostgREST turns into a role (`set role authenticated`) and a setting (`request.jwt.claims`). A session does the same thing directly: each query runs in its own transaction that starts with `set local role` and `set_config('request.jwt.claims', ..., true)`. Both are transaction-local, so when the transaction ends, by commit, rollback or error, the connection is back to the database owner. That's why sessions can be used in any order without leaking into each other, and why the owner's `db.query` needs no transaction of its own.
 
-A signed-in session's claims come from the user's `auth.users` row, read just before the role switch (the `authenticated` role can't read `auth.users`), so they match what Supabase's auth server would issue. `createUser` inserts as `supabase_auth_admin` for the same reason: sign-up triggers then run with the privileges they have in production.
+A signed-in session's claims come from the user's `auth.users` row, read just before the role switch (the `authenticated` role can't read `auth.users`), so they match what Supabase's auth server would issue. Claims passed to `as` are merged over them in the same query. `anon` and `serviceRole` carry only a `role` claim, as the API keys' tokens do. `createUser` inserts as `supabase_auth_admin` for the same reason: sign-up triggers then run with the privileges they have in production.
 
 The connection is reset before each migration and after the last, because a migration can leave settings behind. The Supabase CLI resets before each file too, and no Supabase request would inherit them.
 

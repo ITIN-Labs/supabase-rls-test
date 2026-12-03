@@ -45,9 +45,17 @@ Unknown options throw. Each call gives a fresh, separate database. Starting one 
 
 `db.query(sql, params?)` runs as the database owner, past every policy. Use it to set up data the way a migration or a `security definer` function would.
 
-`db.as(userId)` returns a session for a signed-in user. `userId` must be a UUID, usually one from `createUser`. Inside the session's queries the role is `authenticated`, and `auth.jwt()` holds the claims Supabase's auth server would put in that user's token, read from their `auth.users` row: `sub`, `role`, `aud`, `aal` (`aal1`), `email`, `phone`, `is_anonymous`, `app_metadata` and `user_metadata`. So `auth.uid()`, `auth.email()` and policies on `auth.jwt() -> 'app_metadata'` see what they would in production. To test app metadata, set `raw_app_meta_data` on the user with `db.query`. A user id with no `auth.users` row gets just `sub` and `role`.
+`db.as(userId, { claims? })` returns a session for a signed-in user. `userId` must be a UUID, usually one from `createUser`. Inside the session's queries the role is `authenticated`, and `auth.jwt()` holds the claims Supabase's auth server would put in that user's token, read from their `auth.users` row: `sub`, `role`, `aud`, `aal` (`aal1`), `email`, `phone`, `is_anonymous`, `app_metadata` and `user_metadata`. So `auth.uid()`, `auth.email()` and policies on `auth.jwt() -> 'app_metadata'` see what they would in production. To test app metadata, set `raw_app_meta_data` on the user with `db.query`. A user id with no `auth.users` row gets just `sub` and `role`.
+
+| Option   | Type     | Default | Meaning                                                                                                                                                     |
+| -------- | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claims` | `object` | `{}`    | Claims merged over the token's, key by key. For what a custom access token hook adds, or a second sign-in factor: `db.as(id, { claims: { aal: 'aal2' } })`. |
+
+A key in `claims` replaces the whole claim of that name, so `{ app_metadata: { plan: 'pro' } }` drops the user's other app metadata. `claims` can't set `role`: the session always runs as `authenticated`. Unknown options throw.
 
 `db.anon` is a session for a signed-out visitor: role `anon`, `auth.uid()` is null.
+
+`db.serviceRole` is a session for a server using the service role key: role `service_role`, `auth.uid()` is null. It skips row level security but still needs grants, so on a table a migration never granted to `service_role` it gets a permission error, as it does in Supabase.
 
 `db.createUser({ email?, metadata? })` inserts a row into `auth.users` and returns the new user's id. `metadata` is stored as `raw_user_meta_data`. Both are optional. The insert runs as `supabase_auth_admin`, the role Supabase's auth server uses, so sign-up triggers run with the same privileges they have in production: a trigger that writes to `public` without being `security definer` fails here with a permission error, as it does when a real user signs up.
 
@@ -152,7 +160,7 @@ This package trades fidelity for having nothing to install or start, with tests 
 - `db.query` and migrations run as a Postgres superuser. Supabase's `postgres` role isn't one, so a migration that needs superuser rights passes here and fails there.
 - Storage's HTTP API fills in `owner` and `owner_id` from the token; a test inserting into `storage.objects` has to set them itself, or owner-based storage policies will deny it.
 - It tests SQL, not the HTTP API. PostgREST applies the same roles and policies, so a policy that holds here holds there, but column choices and request headers your app sends aren't covered.
-- Only the stubs listed above exist. Custom access token hooks, `auth.identities`, `auth.sessions` and the `vault` schema aren't there.
+- Only the stubs listed above exist. `auth.identities`, `auth.sessions` and the `vault` schema aren't there. A custom access token hook doesn't run; pass what it would add as `claims`.
 - `query` takes one statement at a time.
 - `denied` counts a constraint violation, a raised exception or a permission error in its second run, as the owner, as reaching rows. A trigger or function that raises one of those without having reached a row, for instance only for the owner role or in a statement-level trigger, can make a check that matches nothing resolve to `'no-rows'`. The statement also has to run for the owner: one that fails there in another way rejects with `FAILS_FOR_OWNER`, even if the policies did stop the user.
 
