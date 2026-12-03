@@ -99,13 +99,31 @@ try {
 
 Enough of Supabase for migrations and policies to run as they do there:
 
-- the `anon`, `authenticated`, `service_role` and `supabase_auth_admin` roles, with Supabase's default grants on the `public` schema
+- the `anon`, `authenticated`, `service_role` and `supabase_auth_admin` roles, with the default privileges of a current Supabase project on the `public` schema (see [Grants](#grants))
 - `auth.users` with its commonly used columns, and `auth.uid()`, `auth.role()`, `auth.email()` and `auth.jwt()` with Supabase's own definitions
 - `storage.buckets` and `storage.objects` with RLS on, Supabase's grants on them, and `storage.foldername()`, `storage.filename()` and `storage.extension()`
 - the `extensions` schema with `pgcrypto` and `uuid-ossp` available to `create extension`, and Supabase's search path (`"$user", public, extensions`)
 - the `supabase_realtime` publication, so migrations that add tables to it still run
 
 Each migration and each session starts from a clean connection, as it does with the Supabase CLI and in a request to Supabase. Settings a migration leaves behind, such as the `set row_security = off` and empty search path at the top of a pulled schema, don't carry into the next file or into a session.
+
+### Grants
+
+Supabase [stopped granting](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically) `select`, `insert`, `update` and `delete` on new `public` tables to `anon`, `authenticated` and `service_role`: for new projects from 30 May 2026, and for new tables in every project from 30 October 2026. The stubs do the same, so a migration has to grant what each role needs, or the table can't be reached:
+
+```sql
+grant select, insert, update, delete on public.notes to authenticated;
+```
+
+A missing grant shows up as a `42501` permission error for every statement, whatever the policies say. As on a new Supabase project, new tables still give those roles `truncate`, `references`, `trigger` and `maintain`, new sequences give them nothing (a `serial` column needs `grant usage on sequence`; an identity column doesn't), and new functions can be called by everyone until you revoke `execute` from `public`.
+
+Tables your project created before the change kept their grants in Supabase, but the migrations that created them probably don't say so, and here they start without. Supabase's advice is a migration that grants them explicitly, which then also holds for `supabase db reset` and new environments. To test without one, grant them after the migrations have run:
+
+```ts
+for (const kind of ['tables', 'sequences', 'functions']) {
+  await db.query(`grant all on all ${kind} in schema public to anon, authenticated, service_role`);
+}
+```
 
 ## How it compares
 

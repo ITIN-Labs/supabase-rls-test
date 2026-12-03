@@ -114,7 +114,9 @@ grant execute on all functions in schema auth, storage to anon, authenticated, s
 grant select, insert, update, delete on all tables in schema storage to anon, authenticated, service_role;
 grant usage on schema auth to supabase_auth_admin;
 grant all on auth.users to supabase_auth_admin;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+-- New tables in public no longer get select, insert, update or delete for these roles, and new
+-- sequences get nothing; a migration has to grant them. Supabase leaves these four on new tables.
+-- New functions stay callable, since Postgres itself grants execute to PUBLIC.
+alter default privileges in schema public
+  grant truncate, references, trigger, maintain on tables to anon, authenticated, service_role;
 `;

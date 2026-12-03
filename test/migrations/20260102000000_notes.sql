@@ -8,6 +8,9 @@ create table public.note_readers (
   user_id uuid references public.profiles (id),
   primary key (note_id, user_id)
 );
+-- Signed-out visitors may select, though no policy lets them see a row.
+grant select on public.notes to anon;
+grant select, insert, update, delete on public.notes, public.note_readers to authenticated;
 alter table public.notes enable row level security;
 alter table public.note_readers enable row level security;
 

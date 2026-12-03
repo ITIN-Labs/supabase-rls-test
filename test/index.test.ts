@@ -179,6 +179,27 @@ describe('a test database', () => {
       assert.deepEqual((await db.query(`select 'public.drafts'::regclass::text t`)).rows, [{ t: 'drafts' }]);
     });
 
+    it('gives a new public table no Data API privileges until a migration grants them', async () => {
+      await db.query('create table public.ungranted (id serial primary key)');
+      await db.query('insert into public.ungranted default values');
+      try {
+        for (const session of [db.anon, db.as(alice)]) {
+          await assert.rejects(session.query('select * from ungranted'), { code: '42501' });
+        }
+        const kept = await db.query(
+          `select (select bool_and(has_table_privilege('anon', 'ungranted', p))
+                     from unnest(array['truncate', 'references', 'trigger', 'maintain']) p) tables,
+                  has_sequence_privilege('anon', 'ungranted_id_seq', 'usage, select, update') sequences`,
+        );
+        // Supabase leaves those four table privileges in place, and nothing on sequences.
+        assert.deepEqual(kept.rows, [{ tables: true, sequences: false }]);
+        await db.query('grant select on public.ungranted to authenticated');
+        assert.equal((await db.as(alice).query('select * from ungranted')).rows.length, 1);
+      } finally {
+        await db.query('drop table public.ungranted');
+      }
+    });
+
     it('has pgcrypto and uuid-ossp available, on the extensions search path', async () => {
       await db.query('insert into tokens default values');
       const r = await db.query<{ ok: boolean }>(
@@ -273,6 +294,7 @@ describe('a test database', () => {
       await assert.rejects(db.anon.denied('select * from notes where false'), rejectsWith('NO_MATCHING_ROWS'));
       await db.query('create table empty_things (id int)');
       await db.query('alter table empty_things enable row level security');
+      await db.query('grant select on empty_things to authenticated');
       await assert.rejects(db.as(alice).denied('select * from empty_things'), rejectsWith('NO_MATCHING_ROWS'));
       await db.query('drop table empty_things');
     });
