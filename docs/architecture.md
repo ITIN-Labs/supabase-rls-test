@@ -8,7 +8,7 @@ A signed-in session's claims come from the user's `auth.users` row, read just be
 
 The connection is reset before each migration and after the last, because a migration can leave settings behind. The Supabase CLI resets before each file too, and no Supabase request would inherit them.
 
-`denied` runs the statement like any session query, always rolls back, and counts a permission error or an empty result as denied, which are the two ways Postgres reports a policy stopping a statement. An empty result is checked by rolling back to a savepoint and running the statement again as the owner; the request claims are transaction settings set before the savepoint, so they survive and `auth.uid()` means the same user in both runs. An error in the owner run, from a trigger or constraint on a row it reached, counts as rows reached.
+`denied` runs the statement like any session query, always rolls back, and reports a permission error as `'permission'` and an empty result as `'no-rows'`, which are the two ways Postgres reports a policy stopping a statement. An empty result is checked by rolling back to a savepoint and running the statement again as the owner; the request claims are transaction settings set before the savepoint, so they survive and `auth.uid()` means the same user in both runs. An error in the owner run, from a trigger or constraint on a row it reached, counts as rows reached.
 
 ## Choices
 
@@ -16,4 +16,4 @@ PGlite over a real Postgres server: it needs nothing installed and starts in a s
 
 SQL over the PostgREST HTTP API: policies are enforced by Postgres, so testing at the SQL level checks them directly, without a server. The cost is that requests your app makes through the client library aren't exercised.
 
-One runtime dependency and no assertion helpers: `denied` returns a boolean rather than throwing, so it fits any test runner's own assertions.
+One runtime dependency and no assertion helpers: `denied` returns `false` or the way the statement was stopped rather than throwing, so it fits any test runner's own assertions.

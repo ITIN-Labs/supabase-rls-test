@@ -38,12 +38,14 @@ export interface QueryResult<T> {
 export interface Session {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
   /**
-   * True when the access rules stop the statement: Postgres refuses it with a permission error
-   * (42501), or it reads or changes no rows that it would have reached past the rules. Rejects with
-   * `NO_MATCHING_ROWS` when there were no such rows, and with any other error unchanged. The
-   * statement is always rolled back, so checking a write leaves the database as it was.
+   * Whether the access rules stop the statement, and how. `'permission'`: Postgres refuses it with
+   * a permission error (42501), raised by anything the statement touches, not only the table under
+   * test. `'no-rows'`: it reads or changes no rows that it would have reached past the rules.
+   * `false`: it goes through. Rejects with `NO_MATCHING_ROWS` when there were no such rows, and
+   * with any other error unchanged. The statement is always rolled back, so checking a write
+   * leaves the database as it was.
    */
-  denied(sql: string, params?: unknown[]): Promise<boolean>;
+  denied(sql: string, params?: unknown[]): Promise<false | 'permission' | 'no-rows'>;
 }
 
 export interface TestDb {
@@ -128,28 +130,26 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
           try {
             await enter(tx);
             await tx.exec('savepoint statement');
-            if (!isEmpty(result(await tx.query(sql, params)))) return false;
+            try {
+              if (!isEmpty(result(await tx.query(sql, params)))) return false;
+            } catch (error) {
+              if (sqlState(error) === INSUFFICIENT_PRIVILEGE) return 'permission';
+              throw error;
+            }
             // An empty result only means the rules stopped it if there were rows to stop, so run it
             // again as the owner, keeping the claims so auth.uid() in the statement still matches.
             await tx.exec('rollback to savepoint statement; set local role none');
-            let reachedNothing: boolean;
             try {
-              reachedNothing = isEmpty(result(await tx.query(sql, params)));
+              if (!isEmpty(result(await tx.query(sql, params)))) return 'no-rows';
             } catch {
               // Past the rules it reached a row and something else refused it, such as a trigger
               // or a constraint. The statement was the same, so the rules are what stopped the user.
-              return true;
+              return 'no-rows';
             }
-            if (reachedNothing) {
-              throw new RlsTestError(
-                'NO_MATCHING_ROWS',
-                'denied(): the statement matched no rows even past the access rules, so there was nothing for them to stop. Point the check at a row that exists, for example with `where id = $1`.',
-              );
-            }
-            return true;
-          } catch (error) {
-            if ((error as { code?: unknown }).code === INSUFFICIENT_PRIVILEGE) return true;
-            throw error;
+            throw new RlsTestError(
+              'NO_MATCHING_ROWS',
+              'denied(): the statement matched no rows even past the access rules, so there was nothing for them to stop. Point the check at a row that exists, for example with `where id = $1`.',
+            );
           } finally {
             if (!tx.closed) await tx.rollback();
           }
@@ -222,6 +222,11 @@ function sqlFiles(dir: string): string[] {
 
 function result<T>(r: { rows: T[]; affectedRows?: number }): QueryResult<T> {
   return { rows: r.rows, affectedRows: r.affectedRows ?? 0 };
+}
+
+function sqlState(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
 }
 
 function isEmpty(r: QueryResult<unknown>): boolean {

@@ -20,8 +20,8 @@ test('people only see their own notes', async () => {
   const id = note.rows[0].id;
 
   assert.equal((await db.as(bob).query('select * from notes')).rows.length, 0);
-  assert.equal(await db.as(bob).denied(`update notes set body = 'mine now' where id = $1`, [id]), true);
-  assert.equal(await db.anon.denied('select * from notes'), true);
+  assert.equal(await db.as(bob).denied(`update notes set body = 'mine now' where id = $1`, [id]), 'no-rows');
+  assert.ok(await db.anon.denied('select * from notes'));
 
   await db.close();
 });
@@ -57,16 +57,27 @@ Unknown options throw. Each call gives a fresh, separate database. Starting one 
 
 `session.query(sql, params?)` runs one statement as that visitor and commits it. It resolves to `{ rows, affectedRows }`. Errors from Postgres reject unchanged, so you can check their `code`.
 
-`session.denied(sql, params?)` resolves to `true` when the policies stop the statement, and `false` when it goes through. Stopped means one of two things, because Postgres reports policies in two ways:
+`session.denied(sql, params?)` resolves to `false` when the statement goes through, and otherwise to the way it was stopped, because Postgres reports policies in two ways:
 
-- Postgres refuses with a permission error (SQLSTATE `42501`). That's what an `insert` failing a `with check` does, and what a missing grant does.
-- The statement reads or changes no rows, though past the policies it would reach some. That's what an `update`, `delete` or `select` does when the policy's `using` clause filters every row out.
+- `'permission'`: Postgres refuses with a permission error (SQLSTATE `42501`). That's what an `insert` failing a `with check` does, and what a missing grant does.
+- `'no-rows'`: the statement reads or changes no rows, though past the policies it would reach some. That's what an `update`, `delete` or `select` does when the policy's `using` clause filters every row out.
 
-To tell those apart from a check that points at nothing, `denied` runs an empty statement a second time, past the policies. If the statement matches nothing even past the policies, because the table is empty or the id is wrong, `denied` rejects with `NO_MATCHING_ROWS` instead of returning `true`. That second run happens as the database owner but keeps the user's token, so `auth.uid()` in the statement still means that user. If the second run raises an error, such as a trigger or a constraint refusing a row it reached, that counts as rows being there and `denied` returns `true`. Any error in the first run other than a permission error rejects unchanged, so a typo in a test's SQL fails the test too. `denied` always rolls the statement back, so checking a write leaves the data as it was.
+Both are truthy, so `assert.ok(await session.denied(sql))` checks that the statement was stopped either way. Assert the reason when you know which one the policy under test gives. `'permission'` means a `42501` from anything the statement touches, not only from the table you had in mind:
+
+```ts
+// Stopped because signed-in users can't read auth.users. The policies on notes never ran.
+await db.as(alice).denied('delete from notes where body in (select email from auth.users)'); // 'permission'
+// Allowed by the insert policy, then refused because no select policy lets the user read the row back.
+await db.as(alice).denied(`insert into inbox (body) values ('hi') returning id`); // 'permission'
+```
+
+Keep a checked statement down to the table under test, and leave `returning` off unless reading the row back is what you're checking. A write that should be stopped by a `using` clause gives `'no-rows'`, so asserting that reason catches a statement that was refused somewhere else.
+
+To tell `'no-rows'` apart from a check that points at nothing, `denied` runs an empty statement a second time, past the policies. If the statement matches nothing even past the policies, because the table is empty or the id is wrong, `denied` rejects with `NO_MATCHING_ROWS` instead. That second run happens as the database owner but keeps the user's token, so `auth.uid()` in the statement still means that user. If the second run raises an error, such as a trigger or a constraint refusing a row it reached, that counts as rows being there and `denied` resolves to `'no-rows'`. Any error in the first run other than a permission error rejects unchanged, so a typo in a test's SQL fails the test too. `denied` always rolls the statement back, so checking a write leaves the data as it was.
 
 It's still worth checking the opposite case, that someone who should be allowed is, so a policy that stops everyone shows up as a failure.
 
-If a function of yours checks permissions itself, raise with `errcode = '42501'` so `denied` sees it as a refusal:
+If a function of yours checks permissions itself, raise with `errcode = '42501'` so `denied` sees it as a refusal and resolves to `'permission'`:
 
 ```sql
 raise exception 'only owners can archive' using errcode = '42501';

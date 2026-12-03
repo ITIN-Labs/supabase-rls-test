@@ -15,7 +15,7 @@ expectTypeOf(createTestDb).returns.resolves.toEqualTypeOf<TestDb>();
 expectTypeOf<TestDb['as']>().returns.toEqualTypeOf<Session>();
 expectTypeOf<TestDb['anon']>().toEqualTypeOf<Session>();
 expectTypeOf<TestDb['createUser']>().returns.resolves.toBeString();
-expectTypeOf<Session['denied']>().returns.resolves.toBeBoolean();
+expectTypeOf<Session['denied']>().returns.resolves.toEqualTypeOf<false | 'permission' | 'no-rows'>();
 
 declare const session: Session;
 expectTypeOf(session.query<{ id: number }>('select 1 id')).resolves.toEqualTypeOf<QueryResult<{ id: number }>>();

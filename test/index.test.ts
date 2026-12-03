@@ -216,7 +216,7 @@ describe('a test database', () => {
         db.query(sql),
       ]);
       assert.deepEqual(a.rows, [{ uid: alice }]);
-      assert.equal(b, true);
+      assert.equal(b, 'no-rows');
       assert.deepEqual(owner.rows, [{ uid: null }]);
     });
 
@@ -250,8 +250,8 @@ describe('a test database', () => {
     it('applies storage policies that use storage.foldername()', async () => {
       const insert = `insert into storage.objects (bucket_id, name) values ('avatars', $1)`;
       assert.equal(await db.as(alice).denied(insert, [`${alice}/me.png`]), false);
-      assert.equal(await db.as(alice).denied(insert, [`${bob}/me.png`]), true);
-      assert.equal(await db.anon.denied(insert, [`${alice}/me.png`]), true);
+      assert.equal(await db.as(alice).denied(insert, [`${bob}/me.png`]), 'permission');
+      assert.equal(await db.anon.denied(insert, [`${alice}/me.png`]), 'permission');
     });
 
     it('has the storage path helpers', async () => {
@@ -269,16 +269,20 @@ describe('a test database', () => {
   describe('denied', () => {
     const count = async () => (await db.query<{ n: number }>('select count(*)::int n from notes')).rows[0]!.n;
 
-    it('is true when Postgres refuses with a permission error', async () => {
-      assert.equal(await db.as(bob).denied(`insert into notes (owner_id, body) values ($1, 'x')`, [alice]), true);
-      assert.equal(await db.anon.denied(`insert into notes (body) values ('x')`), true);
-      assert.equal(await db.anon.denied('select clear_notes()'), true);
+    it("is 'permission' when Postgres refuses with a permission error", async () => {
+      assert.equal(
+        await db.as(bob).denied(`insert into notes (owner_id, body) values ($1, 'x')`, [alice]),
+        'permission',
+      );
+      assert.equal(await db.anon.denied(`insert into notes (body) values ('x')`), 'permission');
+      assert.equal(await db.anon.denied('select clear_notes()'), 'permission');
     });
 
-    it('is true when the rules filter every row out', async () => {
-      assert.equal(await db.as(bob).denied(`update notes set body = 'x'`), true);
-      assert.equal(await db.as(bob).denied('delete from notes'), true);
-      assert.equal(await db.as(bob).denied('select * from notes'), true);
+    it("is 'no-rows' when the rules filter every row out", async () => {
+      assert.equal(await db.as(bob).denied(`update notes set body = 'x'`), 'no-rows');
+      assert.equal(await db.as(bob).denied('delete from notes'), 'no-rows');
+      assert.equal(await db.as(bob).denied('select * from notes'), 'no-rows');
+      assert.equal(await db.anon.denied('select * from notes'), 'no-rows');
     });
 
     it('is false when the statement goes through, and rolls the change back', async () => {
@@ -287,6 +291,27 @@ describe('a test database', () => {
       assert.equal(await db.as(alice).denied(`insert into notes (body) values ('x')`), false);
       assert.equal(await db.as(alice).denied('select * from notes'), false);
       assert.equal(await count(), before);
+    });
+
+    it("is 'permission' for a refusal from any object the statement touches, not only the table's rules", async () => {
+      // Alice may delete her note, but nobody signed in may read auth.users.
+      const sql = 'delete from notes where body in (select email from auth.users)';
+      assert.equal(await db.as(alice).denied(sql), 'permission');
+    });
+
+    it("is 'permission' for an allowed insert whose returning clause the select rules refuse", async () => {
+      await db.query('create table public.inbox (body text)');
+      await db.query('grant select, insert on public.inbox to authenticated');
+      await db.query('alter table public.inbox enable row level security');
+      await db.query(
+        'create policy "anyone signed in sends" on public.inbox for insert to authenticated with check (true)',
+      );
+      try {
+        assert.equal(await db.as(bob).denied(`insert into inbox values ('x')`), false);
+        assert.equal(await db.as(bob).denied(`insert into inbox values ('x') returning body`), 'permission');
+      } finally {
+        await db.query('drop table public.inbox');
+      }
     });
 
     it('rejects when nothing matched even past the rules, so a wrong id or empty table cannot pass', async () => {
@@ -307,22 +332,29 @@ describe('a test database', () => {
       );
     });
 
-    it('is true when the owner run reaches a row that a trigger then refuses', async () => {
-      await db.query(
-        `create function public.freeze_notes() returns trigger language plpgsql as $$ begin raise exception 'notes are frozen'; end $$`,
-      );
-      await db.query(
-        'create trigger freeze_notes before update on notes for each row execute function public.freeze_notes()',
-      );
-      try {
-        assert.equal(await db.as(bob).denied(`update notes set body = 'x'`), true);
-        await assert.rejects(
-          db.as(bob).denied(`update notes set body = 'x' where id = -1`),
-          rejectsWith('NO_MATCHING_ROWS'),
+    it("is 'no-rows' when the owner run reaches a row that a trigger or constraint then refuses", async () => {
+      // A not-null constraint refuses the row the owner run reaches.
+      assert.equal(await db.as(bob).denied('update notes set body = null'), 'no-rows');
+      for (const raise of [
+        `raise exception 'notes are frozen'`,
+        `raise exception 'not yours' using errcode = '42501'`,
+      ]) {
+        await db.query(
+          `create function public.freeze_notes() returns trigger language plpgsql as $$ begin ${raise}; end $$`,
         );
-      } finally {
-        await db.query('drop trigger freeze_notes on notes');
-        await db.query('drop function public.freeze_notes()');
+        await db.query(
+          'create trigger freeze_notes before update on notes for each row execute function public.freeze_notes()',
+        );
+        try {
+          assert.equal(await db.as(bob).denied(`update notes set body = 'x'`), 'no-rows');
+          await assert.rejects(
+            db.as(bob).denied(`update notes set body = 'x' where id = -1`),
+            rejectsWith('NO_MATCHING_ROWS'),
+          );
+        } finally {
+          await db.query('drop trigger freeze_notes on notes');
+          await db.query('drop function public.freeze_notes()');
+        }
       }
     });
 
@@ -351,8 +383,9 @@ describe('a test database', () => {
             const snapshot = (await db.query('select * from notes order by id')).rows;
             for (const [i, id] of ids.entries()) {
               const mine = owners[i] === asAlice;
-              assert.equal(await db.as(user).denied(`update notes set body = 'changed' where id = $1`, [id]), !mine);
-              assert.equal(await db.as(user).denied('delete from notes where id = $1', [id]), !mine);
+              const expected = mine ? false : 'no-rows';
+              assert.equal(await db.as(user).denied(`update notes set body = 'changed' where id = $1`, [id]), expected);
+              assert.equal(await db.as(user).denied('delete from notes where id = $1', [id]), expected);
             }
             assert.deepEqual((await db.query('select * from notes order by id')).rows, snapshot);
           },

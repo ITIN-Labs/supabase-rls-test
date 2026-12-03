@@ -20,6 +20,8 @@ Settings left by a migration change what sessions see. A pulled schema starts wi
 
 A broken test counts as a pass. A check that expects to be denied could pass because the SQL itself is wrong. Defence: `denied` counts only permission errors (42501) and empty results, and rejects on every other error. An empty result counts only if the statement, run again as the owner with the same token, does reach rows; when it doesn't (an empty table, a wrong id), `denied` rejects with `NO_MATCHING_ROWS` rather than passing. An error in that second run counts as reaching rows, since the same statement ran without error as the user: the second run differs only in getting past the policies, so the error comes from a row it reached, such as a trigger or constraint refusing it. The exception is a trigger or function that behaves differently for the owner role, which can make a check with no matching rows pass.
 
+A denied check passes for a reason other than the policy under test. A permission error from anything the statement touches counts, such as a subquery on a table the role can't read, or a `returning` clause the select policies refuse. Defence: `denied` says which way the statement was stopped, `'permission'` or `'no-rows'`, so a test can assert the one its policy gives, and the README shows both traps.
+
 A denied check leaks its change into later tests. Defence: `denied` always rolls back, and the tests check that data is unchanged afterwards.
 
 A session's role or claims leak into the next query. Defence: each session query runs in its own transaction with `set local`, which Postgres undoes when the transaction ends, even after an error. The tests check the connection is back to the owner afterwards.
