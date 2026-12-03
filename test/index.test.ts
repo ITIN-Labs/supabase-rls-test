@@ -368,6 +368,14 @@ describe('a test database', () => {
       });
     });
 
+    it('is false for a statement that never reports rows when it goes through, and rolls it back', async () => {
+      await db.query(`insert into drafts (body) values ('keep me')`);
+      assert.equal(await db.as(bob).denied('truncate drafts'), false);
+      assert.equal(await db.as(bob).denied('create temp table scratch (id int)'), false);
+      assert.equal((await db.query('select * from drafts')).rows.length, 1);
+      assert.equal(await db.as(bob).denied('truncate storage.objects'), 'permission');
+    });
+
     it('rejects any other error, so a broken test cannot pass', async () => {
       await assert.rejects(db.as(bob).denied('delete from notez'), { code: '42P01' });
       await assert.rejects(db.as(bob).denied('selec 1'), { code: '42601' });

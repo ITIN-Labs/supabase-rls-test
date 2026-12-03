@@ -75,6 +75,8 @@ Keep a checked statement down to the table under test, and leave `returning` off
 
 To tell `'no-rows'` apart from a check that points at nothing, `denied` runs an empty statement a second time, past the policies. If the statement matches nothing even past the policies, because the table is empty or the id is wrong, `denied` rejects with `NO_MATCHING_ROWS` instead. That second run happens as the database owner but keeps the user's token, so `auth.uid()` in the statement still means that user. If the second run reaches a row and a constraint or a trigger refuses it (SQLSTATE class `23`, `P0001` or `42501`), that counts as rows being there and `denied` resolves to `'no-rows'`. If it fails any other way, such as a cast that breaks on a row the policies had hidden from the user, `denied` rejects with `FAILS_FOR_OWNER`, since that error says nothing about the policies. Any error in the first run other than a permission error rejects unchanged, so a typo in a test's SQL fails the test too. `denied` always rolls the statement back, so checking a write leaves the data as it was.
 
+`denied` is made for `select`, `insert`, `update` and `delete`. A statement that never reports rows, such as `truncate`, a `call` or DDL, gives `'permission'` when Postgres refuses it and `false` when it runs, whatever it did.
+
 It's still worth checking the opposite case, that someone who should be allowed is, so a policy that stops everyone shows up as a failure.
 
 If a function of yours checks permissions itself, raise with `errcode = '42501'` so `denied` sees it as a refusal and resolves to `'permission'`:

@@ -155,6 +155,13 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
                 { cause: error },
               );
             }
+            try {
+              await tx.query(`explain ${sql}`, params);
+            } catch {
+              // Postgres can explain any statement that reads or changes rows. It can't explain this
+              // one, so it's a kind that never reports rows, like truncate, and it went through.
+              return false;
+            }
             throw new RlsTestError(
               'NO_MATCHING_ROWS',
               'denied(): the statement matched no rows even past the access rules, so there was nothing for them to stop. Point the check at a row that exists, for example with `where id = $1`.',
