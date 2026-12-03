@@ -6,7 +6,7 @@ Supabase decides who a request belongs to from the JWT, which PostgREST turns in
 
 A signed-in session's claims come from the user's `auth.users` row, read just before the role switch (the `authenticated` role can't read `auth.users`), so they match what Supabase's auth server would issue. `createUser` inserts as `supabase_auth_admin` for the same reason: sign-up triggers then run with the privileges they have in production.
 
-After the migrations, the connection is reset, because a migration can leave settings behind that no Supabase request would inherit.
+The connection is reset before each migration and after the last, because a migration can leave settings behind. The Supabase CLI resets before each file too, and no Supabase request would inherit them.
 
 `denied` runs the statement like any session query, always rolls back, and counts a permission error or an empty result as denied, which are the two ways Postgres reports a policy stopping a statement. An empty result is checked by rolling back to a savepoint and running the statement again as the owner; the request claims are transaction settings set before the savepoint, so they survive and `auth.uid()` means the same user in both runs. An error in the owner run, from a trigger or constraint on a row it reached, counts as rows reached.
 

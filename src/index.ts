@@ -84,8 +84,12 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
   const pg = new PGlite({ extensions: { pgcrypto, uuid_ossp } });
   try {
     await pg.exec(STUBS);
-    await pg.exec(SEARCH_PATH);
+    // A migration can leave settings behind (pg_dump output starts with `set row_security = off`
+    // and an empty search path). The Supabase CLI resets the connection before each file, and every
+    // request to Supabase starts on a clean one, so reset before each file and after the last.
+    const reset = () => pg.exec(`reset session authorization; reset all; ${SEARCH_PATH}`);
     for (const file of files) {
+      await reset();
       try {
         await pg.exec(readFileSync(join(dir, file), 'utf8'));
       } catch (error) {
@@ -93,9 +97,7 @@ export async function createTestDb(options: CreateTestDbOptions): Promise<TestDb
         throw new RlsTestError('MIGRATION_FAILED', `Migration ${file} failed: ${reason}`, { cause: error });
       }
     }
-    // Migrations can leave settings behind (pg_dump output starts with `set row_security = off`),
-    // while in Supabase every request starts on a clean connection.
-    await pg.exec(`reset session authorization; reset all; ${SEARCH_PATH}`);
+    await reset();
   } catch (error) {
     await pg.close();
     throw error;

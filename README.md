@@ -105,7 +105,7 @@ Enough of Supabase for migrations and policies to run as they do there:
 - the `extensions` schema with `pgcrypto` and `uuid-ossp` available to `create extension`, and Supabase's search path (`"$user", public, extensions`)
 - the `supabase_realtime` publication, so migrations that add tables to it still run
 
-Each session starts from a clean connection, as a request to Supabase does. Settings a migration leaves behind, such as the `set row_security = off` at the top of a pulled schema, don't carry into it.
+Each migration and each session starts from a clean connection, as it does with the Supabase CLI and in a request to Supabase. Settings a migration leaves behind, such as the `set row_security = off` and empty search path at the top of a pulled schema, don't carry into the next file or into a session.
 
 ## How it compares
 

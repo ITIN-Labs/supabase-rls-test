@@ -156,10 +156,15 @@ describe('a test database', () => {
 
     it('ignores settings a migration left behind', async () => {
       // test/migrations/20260104000000_pulled_schema.sql turns row security off, empties the search
-      // path and sets an old-style claim, as a pulled schema does.
+      // path and sets an old-style claim, as a pulled schema does. The file after it, the last one,
+      // turns row security off again.
       assert.equal((await db.as(bob).query<{ uid: string }>('select auth.uid() uid')).rows[0]!.uid, bob);
       assert.equal((await db.as(bob).query('select * from notes')).rows.length, 0);
       assert.deepEqual((await db.query(`select current_setting('row_security') r`)).rows, [{ r: 'on' }]);
+    });
+
+    it('resets the connection between migrations, so a file after a pulled schema still applies', async () => {
+      assert.deepEqual((await db.query(`select 'public.drafts'::regclass::text t`)).rows, [{ t: 'drafts' }]);
     });
 
     it('has pgcrypto and uuid-ossp available, on the extensions search path', async () => {
